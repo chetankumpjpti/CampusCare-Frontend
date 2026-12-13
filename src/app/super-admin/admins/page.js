@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function AdminsPage() {
   const router = useRouter();
@@ -81,14 +82,11 @@ export default function AdminsPage() {
           response.data;
 
         if (user?.role !== "platform_super_admin") {
-          await Swal.fire({
-            icon: "error",
-            title: "Access Denied",
-            text: "Only Platform Super Admin can access this page.",
-            confirmButtonColor: "#4f46e5",
-          });
-
-          router.replace("/dashboard");
+          await denyAccessAndRedirect(
+            router,
+            user,
+            "platform_super_admin"
+          );
           return;
         }
 

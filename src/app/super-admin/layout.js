@@ -432,7 +432,7 @@ export default function SuperAdminLayout({ children }) {
                           </h4>
 
                           <p className="mt-1 text-xs text-slate-500">
-                            You're all caught up.
+                            You&apos;re all caught up.
                           </p>
                         </div>
                       ) : (

@@ -61,8 +61,10 @@ export default function RegisterPage() {
   // Fetch departments when college changes
   useEffect(() => {
     if (!collegeId) {
-      setDepartments([]);
-      setDepartmentId("");
+      Promise.resolve().then(() => {
+        setDepartments([]);
+        setDepartmentId("");
+      });
       return;
     }
 

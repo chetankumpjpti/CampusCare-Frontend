@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function HODFaculty() {
   const router = useRouter();
@@ -41,41 +42,6 @@ export default function HODFaculty() {
     email: "",
     password: "",
   });
-
-  useEffect(() => {
-    verifyHOD();
-  }, []);
-
-  const verifyHOD = async () => {
-    try {
-      const response = await api.get("/auth/me");
-
-      const currentUser =
-        response.data.user ||
-        response.data.data?.user ||
-        response.data.data ||
-        response.data;
-
-      if (currentUser.role !== "hod") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "Only HOD can access this page.",
-          confirmButtonColor: "#4f46e5",
-        });
-
-        router.replace("/");
-        return;
-      }
-
-      setUser(currentUser);
-      await fetchFaculty();
-    } catch (error) {
-      console.error("HOD authentication error:", error);
-      router.replace("/");
-      setLoading(false);
-    }
-  };
 
   const fetchFaculty = async () => {
     try {
@@ -100,6 +66,34 @@ export default function HODFaculty() {
       setLoading(false);
     }
   };
+
+  const verifyHOD = async () => {
+    try {
+      const response = await api.get("/auth/me");
+
+      const currentUser =
+        response.data.user ||
+        response.data.data?.user ||
+        response.data.data ||
+        response.data;
+
+      if (currentUser.role !== "hod") {
+        await denyAccessAndRedirect(router, currentUser, "hod");
+        return;
+      }
+
+      setUser(currentUser);
+      await fetchFaculty();
+    } catch (error) {
+      console.error("HOD authentication error:", error);
+      router.replace("/");
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    Promise.resolve().then(verifyHOD);
+  }, []);
 
   const closeForm = () => {
     if (creating) return;

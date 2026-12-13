@@ -121,13 +121,17 @@ export default function AuditorPage() {
   };
 
   useEffect(() => {
-    setPage(1);
-    fetchLogs(1);
+    Promise.resolve().then(() => {
+      setPage(1);
+      fetchLogs(1);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actionFilter, targetTypeFilter]);
 
   useEffect(() => {
-    fetchLogs(page);
+    Promise.resolve().then(() => {
+      fetchLogs(page);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 

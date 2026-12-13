@@ -23,6 +23,143 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  // Reuses the existing email-verification endpoints. No second OTP system is
+  // introduced: the 6-digit code is the one already emailed to the student.
+  const promptEmailVerification = async (userEmail) => {
+    const address = userEmail || email.trim();
+
+    while (true) {
+      const result = await Swal.fire({
+        icon: "info",
+        title: "Verify your email",
+        text: `Enter the 6-digit code we emailed to ${address}.`,
+        input: "text",
+        inputAttributes: {
+          inputmode: "numeric",
+          maxlength: "6",
+          autocapitalize: "off",
+          autocomplete: "one-time-code",
+        },
+        inputValidator: (value) =>
+          /^\d{6}$/.test(String(value || "").trim())
+            ? null
+            : "Enter the 6-digit code from your email.",
+        showDenyButton: true,
+        denyButtonText: "Resend code",
+        confirmButtonText: "Verify",
+        confirmButtonColor: "#1d4ed8",
+        denyButtonColor: "#64748b",
+        allowOutsideClick: false,
+      });
+
+      if (result.isDenied) {
+        try {
+          await api.post("/auth/resend-verification-otp", {});
+
+          await Swal.fire({
+            icon: "success",
+            title: "Code sent",
+            text: "A new 6-digit code is on its way to your inbox.",
+            confirmButtonColor: "#1d4ed8",
+          });
+        } catch (error) {
+          await Swal.fire({
+            icon: "error",
+            title: "Could not resend code",
+            text:
+              error.response?.data?.message ||
+              "Please try again in a moment.",
+            confirmButtonColor: "#1d4ed8",
+          });
+        }
+
+        continue;
+      }
+
+      if (!result.isConfirmed) {
+        return false;
+      }
+
+      try {
+        await api.post("/auth/verify-email", {
+          otp: String(result.value).trim(),
+        });
+
+        await Swal.fire({
+          icon: "success",
+          title: "Email verified",
+          text: "Your account is now active. Please sign in again.",
+          confirmButtonColor: "#1d4ed8",
+        });
+
+        return true;
+      } catch (error) {
+        // A wrong or expired code keeps the dialog open so the student can
+        // retry or request a new one.
+        await Swal.fire({
+          icon: "error",
+          title: "Verification failed",
+          text:
+            error.response?.data?.message ||
+            "Unable to verify the code. Please try again.",
+          confirmButtonColor: "#1d4ed8",
+        });
+      }
+    }
+  };
+
+  // Password reset requests are intentionally anonymous: the dialog only asks
+  // for an email and the server always answers with the same generic message,
+  // so this cannot be used to discover which accounts exist.
+  const handleForgotPassword = async () => {
+    const result = await Swal.fire({
+      icon: "question",
+      title: "Reset your password",
+      text: "Enter your account email and we'll send you a reset link.",
+      input: "email",
+      inputValue: email.trim(),
+      inputPlaceholder: "Enter your email",
+      inputValidator: (value) =>
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim())
+          ? null
+          : "Enter a valid email address.",
+      showCancelButton: true,
+      confirmButtonText: "Send reset link",
+      cancelButtonText: "Cancel",
+      confirmButtonColor: "#1d4ed8",
+      cancelButtonColor: "#64748b",
+      allowOutsideClick: false,
+    });
+
+    if (!result.isConfirmed) {
+      return;
+    }
+
+    try {
+      const response = await api.post("/auth/forgot-password", {
+        email: String(result.value).trim(),
+      });
+
+      await Swal.fire({
+        icon: "success",
+        title: "Check your inbox",
+        text:
+          response.data?.message ||
+          "If an account exists with that email, we have sent password reset instructions.",
+        confirmButtonColor: "#1d4ed8",
+      });
+    } catch (error) {
+      await Swal.fire({
+        icon: "error",
+        title: "Could not send reset link",
+        text:
+          error.response?.data?.message ||
+          "Please try again in a moment.",
+        confirmButtonColor: "#1d4ed8",
+      });
+    }
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
 
@@ -81,11 +218,27 @@ export default function LoginPage() {
     } catch (error) {
       console.error("Login error:", error);
 
+      const data = error.response?.data;
+
+      // Unverified student account: no session was created, so guide the user
+      // through the existing email-verification flow instead of a dead end.
+      if (data?.code === "EMAIL_NOT_VERIFIED") {
+        setLoading(false);
+
+        const verified = await promptEmailVerification(data.email);
+
+        if (verified) {
+          setPassword("");
+        }
+
+        return;
+      }
+
       Swal.fire({
         icon: "error",
         title: "Login failed",
         text:
-          error.response?.data?.message ||
+          data?.message ||
           error.message ||
           "Unable to connect to the server. Please try again.",
         confirmButtonColor: "#1d4ed8",
@@ -197,9 +350,19 @@ export default function LoginPage() {
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Password
-                </label>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Password
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    className="text-xs font-semibold text-blue-700 transition hover:text-blue-900 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
 
                 <div className="relative">
                   <LockKeyhole

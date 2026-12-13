@@ -39,7 +39,7 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 
-import api from "@/lib/api";
+import api, { isAuthError } from "@/lib/api";
 import { complaintService } from "@/services/complaintService";
 import { notificationService } from "@/services/notificationService";
 
@@ -181,6 +181,7 @@ export default function StudentDashboard() {
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const [complaints, setComplaints] = useState([]);
   const [complaintsLoading, setComplaintsLoading] = useState(true);
@@ -238,7 +239,7 @@ export default function StudentDashboard() {
   };
 
   useEffect(() => {
-    fetchNotifications();
+    Promise.resolve().then(fetchNotifications);
   }, []);
 
   // Close notification dropdown when clicking outside
@@ -379,7 +380,14 @@ export default function StudentDashboard() {
         }
       } catch (error) {
         console.error("Dashboard authentication error:", error);
-        router.replace("/");
+
+        // Only a real authentication/authorisation failure signs the user out.
+        if (isAuthError(error)) {
+          router.replace("/");
+          return;
+        }
+
+        setLoadError(true);
       } finally {
         setLoading(false);
       }
@@ -454,6 +462,32 @@ export default function StudentDashboard() {
           <p className="mt-4 text-sm font-medium text-slate-500">
             Loading your dashboard...
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <AlertCircle size={34} className="mx-auto text-amber-500" />
+
+          <h2 className="mt-4 text-lg font-bold text-slate-900">
+            Unable to load your dashboard
+          </h2>
+
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            We could not reach the CampusCare server. You are still signed in -
+            please try again.
+          </p>
+
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-[#174a91] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#103b78]"
+          >
+            Retry
+          </button>
         </div>
       </div>
     );
@@ -614,7 +648,7 @@ export default function StudentDashboard() {
                         </h4>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          You're all caught up. New updates will appear here.
+                          You&apos;re all caught up. New updates will appear here.
                         </p>
                       </div>
                     ) : (

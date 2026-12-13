@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function CollegeDetailsPage() {
   const router = useRouter();
@@ -89,7 +90,11 @@ export default function CollegeDetailsPage() {
         const user = response.data.user;
 
         if (user?.role !== "platform_super_admin") {
-          router.replace("/dashboard");
+          await denyAccessAndRedirect(
+            router,
+            user,
+            "platform_super_admin"
+          );
           return;
         }
 

@@ -30,12 +30,6 @@ export default function ComplaintDetails() {
   const [complaint, setComplaint] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (params.id) {
-      fetchComplaint();
-    }
-  }, [params.id]);
-
   const fetchComplaint = async () => {
     try {
       setLoading(true);
@@ -60,6 +54,12 @@ export default function ComplaintDetails() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (params.id) {
+      Promise.resolve().then(fetchComplaint);
+    }
+  }, [params.id]);
 
   const formatStatus = (status) => {
     if (!status) return "Unknown";
@@ -425,8 +425,10 @@ export default function ComplaintDetails() {
           </div>
         </section>
 
-        {/* Resolution Remarks */}
-        {complaint.resolutionRemarks ? (
+        {/* Resolution Remarks - shown only while the complaint is resolved, so
+            remarks left by an earlier resolution are hidden after a status revert. */}
+        {complaint.status === "resolved" &&
+          complaint.resolutionRemarks?.trim() ? (
           <section className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">

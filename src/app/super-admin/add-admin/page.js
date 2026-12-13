@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 const initialForm = {
   name: "",
@@ -32,40 +33,6 @@ export default function AddAdminPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  useEffect(() => {
-    const verifyAdmin = async () => {
-      try {
-        const response = await api.get("/auth/me");
-
-        const user =
-          response.data.user ||
-          response.data.data?.user ||
-          response.data.data ||
-          response.data;
-
-        if (user?.role !== "platform_super_admin") {
-          await Swal.fire(
-            "Access Denied",
-            "Only Platform Super Admin can access this page.",
-            "error"
-          );
-
-          router.replace("/dashboard");
-          return;
-        }
-
-        await fetchColleges();
-      } catch (error) {
-        console.error("Admin verification error:", error);
-        router.replace("/");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    verifyAdmin();
-  }, [router]);
-
   const fetchColleges = async () => {
     try {
       const response = await api.get("/colleges");
@@ -80,6 +47,38 @@ export default function AddAdminPage() {
       );
     }
   };
+
+  useEffect(() => {
+    const verifyAdmin = async () => {
+      try {
+        const response = await api.get("/auth/me");
+
+        const user =
+          response.data.user ||
+          response.data.data?.user ||
+          response.data.data ||
+          response.data;
+
+        if (user?.role !== "platform_super_admin") {
+          await denyAccessAndRedirect(
+            router,
+            user,
+            "platform_super_admin"
+          );
+          return;
+        }
+
+        await fetchColleges();
+      } catch (error) {
+        console.error("Admin verification error:", error);
+        router.replace("/");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    verifyAdmin();
+  }, [router]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;

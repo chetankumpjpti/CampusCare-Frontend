@@ -2,7 +2,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 import Swal from "sweetalert2";
 import {
   Plus,
@@ -35,6 +37,8 @@ const audiences = [
 ];
 
 export default function AdminNoticesPage() {
+  const router = useRouter();
+
   const [notices, setNotices] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -43,6 +47,7 @@ export default function AdminNoticesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [openMenu, setOpenMenu] = useState(null);
+  const [isAdminVerified, setIsAdminVerified] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
@@ -77,9 +82,44 @@ export default function AdminNoticesPage() {
     }
   };
 
+  // Verify Admin
   useEffect(() => {
-    fetchData();
-  }, []);
+    let isMounted = true;
+
+    const verifyAdmin = async () => {
+      try {
+        const response = await api.get("/auth/me");
+        const user = response.data.user;
+
+        if (!user || user.role !== "college_admin") {
+          await denyAccessAndRedirect(router, user, "college_admin");
+          return;
+        }
+
+        if (isMounted) {
+          setIsAdminVerified(true);
+        }
+      } catch (error) {
+        console.error("Admin verification error:", error);
+
+        if (isMounted) {
+          router.replace("/");
+        }
+      }
+    };
+
+    verifyAdmin();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
+
+  useEffect(() => {
+    if (!isAdminVerified) return;
+
+    Promise.resolve().then(fetchData);
+  }, [isAdminVerified]);
 
   const handleAudienceChange = (value) => {
     setForm((prev) => ({
@@ -204,6 +244,19 @@ export default function AdminNoticesPage() {
       year: "numeric",
     });
   };
+
+  if (!isAdminVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+          <p className="mt-4 text-sm font-medium text-slate-500">
+            Verifying administrator...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8">

@@ -340,7 +340,7 @@ export default function StudentDashboard() {
               </h3>
 
               <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                You haven't submitted any complaints. If you face an issue
+                You haven&apos;t submitted any complaints. If you face an issue
                 on campus, let us know.
               </p>
 

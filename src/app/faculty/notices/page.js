@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function FacultyNoticesPage() {
   const router = useRouter();
@@ -37,13 +38,7 @@ export default function FacultyNoticesPage() {
         userResponse.data;
 
       if (currentUser.role !== "faculty") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "This page is only for Faculty.",
-        });
-
-        router.replace("/");
+        await denyAccessAndRedirect(router, currentUser, "faculty");
         return;
       }
 
@@ -69,7 +64,7 @@ export default function FacultyNoticesPage() {
   };
 
   useEffect(() => {
-    fetchNotices();
+    Promise.resolve().then(fetchNotices);
   }, []);
 
   const formatText = (value) =>

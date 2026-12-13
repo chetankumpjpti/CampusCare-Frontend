@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function AdminDetailsPage() {
   const router = useRouter();
@@ -106,7 +107,11 @@ export default function AdminDetailsPage() {
           response.data;
 
         if (user?.role !== "platform_super_admin") {
-          router.replace("/dashboard");
+          await denyAccessAndRedirect(
+            router,
+            user,
+            "platform_super_admin"
+          );
           return;
         }
 
@@ -126,7 +131,7 @@ export default function AdminDetailsPage() {
 
   // URL edit mode synchronization
   useEffect(() => {
-    setIsEditing(editMode);
+    Promise.resolve().then(() => setIsEditing(editMode));
   }, [editMode]);
 
   // Form Input Change

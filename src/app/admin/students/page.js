@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 import { studentService } from "@/services/studentService";
 import { departmentService } from "@/services/departmentService";
 
@@ -127,14 +128,7 @@ export default function AdminStudentsPage() {
         const user = response.data.user;
 
         if (!user || user.role !== "college_admin") {
-          await Swal.fire({
-            icon: "error",
-            title: "Access Denied",
-            text: "Only college administrators can access this page.",
-            confirmButtonColor: "#4f46e5",
-          });
-
-          router.replace("/dashboard");
+          await denyAccessAndRedirect(router, user, "college_admin");
           return;
         }
 
@@ -253,7 +247,7 @@ export default function AdminStudentsPage() {
   useEffect(() => {
     if (!isAdminVerified) return;
 
-    fetchStudents();
+    Promise.resolve().then(fetchStudents);
   }, [isAdminVerified, fetchStudents]);
 
   // Create Student

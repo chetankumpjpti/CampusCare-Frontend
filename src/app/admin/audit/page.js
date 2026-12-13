@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ClipboardList,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Calendar,
 } from "lucide-react";
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 const ACTION_OPTIONS = [
   { value: "", label: "All Actions" },
@@ -84,8 +86,11 @@ function formatDate(date) {
 }
 
 export default function AdminAuditPage() {
+  const router = useRouter();
+
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isAdminVerified, setIsAdminVerified] = useState(false);
   const [actionFilter, setActionFilter] = useState("");
   const [targetTypeFilter, setTargetTypeFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -120,16 +125,70 @@ export default function AdminAuditPage() {
     }
   };
 
+  // Verify Admin
   useEffect(() => {
-    setPage(1);
-    fetchLogs(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionFilter, targetTypeFilter]);
+    let isMounted = true;
+
+    const verifyAdmin = async () => {
+      try {
+        const response = await api.get("/auth/me");
+        const user = response.data.user;
+
+        if (!user || user.role !== "college_admin") {
+          await denyAccessAndRedirect(router, user, "college_admin");
+          return;
+        }
+
+        if (isMounted) {
+          setIsAdminVerified(true);
+        }
+      } catch (error) {
+        console.error("Admin verification error:", error);
+
+        if (isMounted) {
+          router.replace("/");
+        }
+      }
+    };
+
+    verifyAdmin();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
 
   useEffect(() => {
-    fetchLogs(page);
+    if (!isAdminVerified) return;
+
+    Promise.resolve().then(() => {
+      setPage(1);
+      fetchLogs(1);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
+  }, [isAdminVerified, actionFilter, targetTypeFilter]);
+
+  useEffect(() => {
+    if (!isAdminVerified) return;
+
+    Promise.resolve().then(() => {
+      fetchLogs(page);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdminVerified, page]);
+
+  if (!isAdminVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+          <p className="mt-4 text-sm font-medium text-slate-500">
+            Verifying administrator...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>

@@ -36,6 +36,7 @@ import {
 } from "recharts";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function HODReportsPage() {
   const router = useRouter();
@@ -59,7 +60,7 @@ export default function HODReportsPage() {
         meResponse.data;
 
       if (user?.role !== "hod") {
-        router.replace("/");
+        await denyAccessAndRedirect(router, user, "hod");
         return;
       }
 
@@ -95,7 +96,7 @@ export default function HODReportsPage() {
   };
 
   useEffect(() => {
-    fetchReports();
+    Promise.resolve().then(fetchReports);
   }, []);
 
   const total = complaints.length;

@@ -38,10 +38,6 @@ export default function AIChatPage() {
   const [failedPrompt, setFailedPrompt] = useState("");
 
   useEffect(() => {
-    fetchChats();
-  }, []);
-
-  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -105,6 +101,10 @@ export default function AIChatPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    Promise.resolve().then(fetchChats);
+  }, []);
 
   const startNewChat = () => {
     setChatId(null);

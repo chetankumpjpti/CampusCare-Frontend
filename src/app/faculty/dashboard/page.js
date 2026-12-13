@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function FacultyDashboard() {
   const router = useRouter();
@@ -39,13 +40,7 @@ export default function FacultyDashboard() {
         userResponse.data;
 
       if (currentUser.role !== "faculty") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "This dashboard is only for Faculty.",
-        });
-
-        router.replace("/");
+        await denyAccessAndRedirect(router, currentUser, "faculty");
         return;
       }
 
@@ -74,7 +69,7 @@ export default function FacultyDashboard() {
   };
 
   useEffect(() => {
-    fetchDashboard();
+    Promise.resolve().then(fetchDashboard);
   }, []);
 
   const updateStatus = async (complaintId, status) => {

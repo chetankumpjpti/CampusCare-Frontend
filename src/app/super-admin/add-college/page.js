@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 const emptyForm = {
   name: "",
@@ -40,7 +41,11 @@ export default function AddCollegePage() {
           response.data;
 
         if (user?.role !== "platform_super_admin") {
-          router.replace("/dashboard");
+          await denyAccessAndRedirect(
+            router,
+            user,
+            "platform_super_admin"
+          );
           return;
         }
       } catch (error) {

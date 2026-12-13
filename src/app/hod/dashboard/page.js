@@ -18,7 +18,8 @@ import {
   FileText,
 } from "lucide-react";
 
-import api from "@/lib/api";
+import api, { isAuthError } from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function HODDashboard() {
   const router = useRouter();
@@ -27,10 +28,6 @@ export default function HODDashboard() {
   const [department, setDepartment] = useState(null);
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    verifyHOD();
-  }, []);
 
   const verifyHOD = async () => {
     try {
@@ -43,14 +40,7 @@ export default function HODDashboard() {
         response.data;
 
       if (currentUser.role !== "hod") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "Only HOD can access this dashboard.",
-          confirmButtonColor: "#4f46e5",
-        });
-
-        router.replace("/");
+        await denyAccessAndRedirect(router, currentUser, "hod");
         return;
       }
 
@@ -58,9 +48,31 @@ export default function HODDashboard() {
       await fetchDashboardData();
     } catch (error) {
       console.error("HOD authentication error:", error);
-      router.replace("/");
+
+      // Only a real authentication/authorisation failure signs the user out. A
+      // network or server error must not bounce the user back to the login page.
+      if (isAuthError(error)) {
+        router.replace("/");
+        return;
+      }
+
+      setLoading(false);
+
+      const { isConfirmed } = await Swal.fire({
+        icon: "error",
+        title: "Unable to load dashboard",
+        text: "You are still signed in. Please check your connection and try again.",
+        confirmButtonText: "Retry",
+        confirmButtonColor: "#4f46e5",
+      });
+
+      if (isConfirmed) verifyHOD();
     }
   };
+
+  useEffect(() => {
+    verifyHOD();
+  }, []);
 
   const fetchDashboardData = async () => {
     try {
@@ -223,7 +235,7 @@ export default function HODDashboard() {
           </h2>
 
           <p className="mt-1 text-sm text-slate-500">
-            Here's what's happening in your department.
+            Here&apos;s what&apos;s happening in your department.
           </p>
         </div>
 

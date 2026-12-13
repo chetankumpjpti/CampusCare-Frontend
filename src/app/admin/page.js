@@ -17,7 +17,8 @@ import {
   Users
 } from "lucide-react";
 
-import api from "@/lib/api";
+import api, { isAuthError } from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 import { complaintService } from "@/services/complaintService";
 
 export default function AdminDashboard() {
@@ -36,24 +37,13 @@ export default function AdminDashboard() {
   const [recentComplaints, setRecentComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    verifyAdmin();
-  }, []);
-
   const verifyAdmin = async () => {
     try {
       const response = await api.get("/auth/me");
       const user = response.data.user;
 
       if (user.role !== "college_admin") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "Only college administrators can access this dashboard.",
-          confirmButtonColor: "#4f46e5",
-        });
-
-        router.replace("/dashboard");
+        await denyAccessAndRedirect(router, user, "college_admin");
         return;
       }
 
@@ -61,7 +51,25 @@ export default function AdminDashboard() {
       await fetchDashboardData();
     } catch (error) {
       console.error("Admin verification error:", error);
-      router.replace("/");
+
+      // Only a real authentication/authorisation failure signs the user out. A
+      // network or server error must not bounce the user back to the login page.
+      if (isAuthError(error)) {
+        router.replace("/");
+        return;
+      }
+
+      setLoading(false);
+
+      const { isConfirmed } = await Swal.fire({
+        icon: "error",
+        title: "Unable to load dashboard",
+        text: "You are still signed in. Please check your connection and try again.",
+        confirmButtonText: "Retry",
+        confirmButtonColor: "#4f46e5",
+      });
+
+      if (isConfirmed) verifyAdmin();
     }
   };
 
@@ -104,6 +112,10 @@ export default function AdminDashboard() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    verifyAdmin();
+  }, []);
 
   const formatDate = (date) => {
     if (!date) return "N/A";
@@ -245,7 +257,7 @@ export default function AdminDashboard() {
               Campus Overview
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Here's what's happening with your campus complaints.
+              Here&apos;s what&apos;s happening with your campus complaints.
             </p>
           </div>
 

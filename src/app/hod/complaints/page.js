@@ -20,6 +20,16 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
+import { complaintService } from "@/services/complaintService";
+
+// Statuses the backend accepts on PATCH /complaints/admin/:id/status.
+const statusOptions = [
+  { value: "pending", label: "Pending" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "resolved", label: "Resolved" },
+  { value: "rejected", label: "Rejected" },
+];
 
 export default function HODComplaintsPage() {
   const router = useRouter();
@@ -42,37 +52,10 @@ export default function HODComplaintsPage() {
   const [selectedFaculty, setSelectedFaculty] = useState("");
   const [openActionMenu, setOpenActionMenu] = useState(null);
 
-  useEffect(() => {
-    verifyHOD();
-  }, []);
-
-  const verifyHOD = async () => {
-    try {
-      const response = await api.get("/auth/me");
-
-      const currentUser =
-        response.data.user ||
-        response.data.data?.user ||
-        response.data.data ||
-        response.data;
-
-      if (currentUser.role !== "hod") {
-        router.replace("/");
-        return;
-      }
-
-      setUser(currentUser);
-
-      await Promise.all([
-        fetchComplaints(),
-        fetchFaculty(),
-      ]);
-    } catch (error) {
-      console.error("HOD authentication error:", error);
-      router.replace("/");
-      setLoading(false);
-    }
-  };
+  // Status update state
+  const [statusComplaintData, setStatusComplaintData] = useState(null);
+  const [selectedStatus, setSelectedStatus] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const fetchComplaints = async () => {
     try {
@@ -122,6 +105,38 @@ export default function HODComplaintsPage() {
       setFacultyLoading(false);
     }
   };
+
+  const verifyHOD = async () => {
+    try {
+      const response = await api.get("/auth/me");
+
+      const currentUser =
+        response.data.user ||
+        response.data.data?.user ||
+        response.data.data ||
+        response.data;
+
+      if (currentUser.role !== "hod") {
+        await denyAccessAndRedirect(router, currentUser, "hod");
+        return;
+      }
+
+      setUser(currentUser);
+
+      await Promise.all([
+        fetchComplaints(),
+        fetchFaculty(),
+      ]);
+    } catch (error) {
+      console.error("HOD authentication error:", error);
+      router.replace("/");
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    Promise.resolve().then(verifyHOD);
+  }, []);
 
   const openAssignModal = async (complaint) => {
     setAssignComplaintData(complaint);
@@ -211,6 +226,113 @@ export default function HODComplaintsPage() {
       });
     } finally {
       setAssigning(false);
+    }
+  };
+
+  const openStatusModal = (complaint) => {
+    setStatusComplaintData(complaint);
+    setSelectedStatus(complaint.status || "");
+  };
+
+  const closeStatusModal = () => {
+    if (updatingStatus) return;
+
+    setStatusComplaintData(null);
+    setSelectedStatus("");
+  };
+
+  const handleUpdateStatus = async () => {
+    if (!statusComplaintData?._id) return;
+
+    // Guard against duplicate submissions while a request is in flight.
+    if (updatingStatus) return;
+
+    if (!selectedStatus) {
+      Swal.fire({
+        icon: "warning",
+        title: "Select Status",
+        text: "Please choose a status before updating.",
+        confirmButtonColor: "#4f46e5",
+      });
+      return;
+    }
+
+    if (selectedStatus === statusComplaintData.status) {
+      Swal.fire({
+        icon: "info",
+        title: "No Change",
+        text: `This complaint is already ${formatText(
+          statusComplaintData.status
+        )}.`,
+        confirmButtonColor: "#4f46e5",
+      });
+      return;
+    }
+
+    const confirmation = await Swal.fire({
+      title: "Update Complaint Status?",
+      text: `Change status from ${formatText(
+        statusComplaintData.status
+      )} to ${formatText(selectedStatus)}?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Yes, Update",
+      cancelButtonText: "Cancel",
+      confirmButtonColor: "#4f46e5",
+    });
+
+    if (!confirmation.isConfirmed) return;
+
+    try {
+      setUpdatingStatus(true);
+
+      // Contract: PATCH /complaints/admin/:id/status accepts { status } only.
+      const response = await complaintService.updateComplaintStatus(
+        statusComplaintData._id,
+        { status: selectedStatus }
+      );
+
+      await Swal.fire({
+        icon: "success",
+        title: "Status Updated",
+        text:
+          response.message || "Complaint status updated successfully.",
+        confirmButtonColor: "#4f46e5",
+      });
+
+      const updatedComplaint = response.complaint;
+
+      // Keep an open details modal in sync without losing populated fields.
+      setSelectedComplaint((current) =>
+        current && current._id === statusComplaintData._id
+          ? {
+              ...current,
+              status: updatedComplaint?.status || selectedStatus,
+              resolutionRemarks:
+                updatedComplaint?.resolutionRemarks ??
+                current.resolutionRemarks,
+              updatedAt: updatedComplaint?.updatedAt || current.updatedAt,
+            }
+          : current
+      );
+
+      setStatusComplaintData(null);
+      setSelectedStatus("");
+
+      await fetchComplaints();
+    } catch (error) {
+      console.error("Complaint status update error:", error);
+
+      Swal.fire({
+        icon: "error",
+        title: "Update Failed",
+        text:
+          error.response?.data?.message ||
+          "Unable to update complaint status. Please try again.",
+        confirmButtonColor: "#4f46e5",
+      });
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -568,6 +690,18 @@ export default function HODComplaintsPage() {
                                 type="button"
                                 onClick={() => {
                                   setOpenActionMenu(null);
+                                  openStatusModal(complaint);
+                                }}
+                                className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700"
+                              >
+                                <CheckCircle2 size={16} />
+                                Update Status
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenu(null);
                                   openAssignModal(complaint);
                                 }}
                                 className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-700"
@@ -682,9 +816,39 @@ export default function HODComplaintsPage() {
                   {selectedComplaint.description || "No description provided."}
                 </p>
               </div>
+
+              {/* Resolution details, when the complaint has been resolved. */}
+              {selectedComplaint.status === "resolved" &&
+                selectedComplaint.resolutionRemarks && (
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">
+                      Resolution Remarks
+                    </p>
+
+                    <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                      <div className="flex items-center gap-2 text-sm font-medium text-emerald-700">
+                        <CheckCircle2 size={17} />
+                        Resolved
+                      </div>
+
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-emerald-800">
+                        {selectedComplaint.resolutionRemarks}
+                      </p>
+                    </div>
+                  </div>
+                )}
             </div>
 
-            <div className="flex justify-end border-t border-slate-100 p-5">
+            <div className="flex justify-end gap-3 border-t border-slate-100 p-5">
+              <button
+                type="button"
+                onClick={() => openStatusModal(selectedComplaint)}
+                className="flex items-center gap-2 rounded-xl border border-indigo-200 px-5 py-2.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
+              >
+                <CheckCircle2 size={16} />
+                Update Status
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSelectedComplaint(null)}
@@ -797,6 +961,122 @@ export default function HODComplaintsPage() {
                     <>
                       <UserPlus size={16} />
                       Assign Complaint
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Update Status Modal */}
+      {statusComplaintData && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 p-5">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Update Status
+                </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Change the status of this department complaint
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeStatusModal}
+                disabled={updatingStatus}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <div className="space-y-5 p-6">
+              <div className="rounded-xl bg-slate-50 p-4">
+                <p className="text-xs font-semibold text-slate-400">
+                  Complaint
+                </p>
+                <p className="mt-1 font-semibold text-slate-800">
+                  {statusComplaintData.title || "Untitled Complaint"}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  Current status:{" "}
+                  <span className="font-semibold text-slate-700">
+                    {formatText(statusComplaintData.status)}
+                  </span>
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  New Status
+                </label>
+
+                <div className="space-y-2">
+                  {statusOptions.map((option) => {
+                    const isCurrent =
+                      statusComplaintData.status === option.value;
+                    const isSelected = selectedStatus === option.value;
+
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        disabled={isCurrent || updatingStatus}
+                        onClick={() => setSelectedStatus(option.value)}
+                        className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
+                          isSelected && !isCurrent
+                            ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                            : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                        } disabled:cursor-not-allowed disabled:opacity-60`}
+                      >
+                        <span>{option.label}</span>
+
+                        {isCurrent ? (
+                          <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[11px] font-bold uppercase text-slate-600">
+                            Current
+                          </span>
+                        ) : isSelected ? (
+                          <CheckCircle2 size={16} />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 border-t border-slate-100 pt-5">
+                <button
+                  type="button"
+                  onClick={closeStatusModal}
+                  disabled={updatingStatus}
+                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleUpdateStatus}
+                  disabled={
+                    updatingStatus ||
+                    !selectedStatus ||
+                    selectedStatus === statusComplaintData.status
+                  }
+                  className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {updatingStatus ? (
+                    <>
+                      <RefreshCw size={16} className="animate-spin" />
+                      Updating...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={16} />
+                      Update Status
                     </>
                   )}
                 </button>

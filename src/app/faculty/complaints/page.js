@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function FacultyComplaints() {
   const router = useRouter();
@@ -31,6 +32,12 @@ export default function FacultyComplaints() {
   const [actionId, setActionId] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  // Authoritative assigned list (server-populated student and department).
+  const loadAssignedComplaints = async () => {
+    const response = await api.get("/complaints/faculty/assigned");
+    setComplaints(response.data.complaints || []);
+  };
 
   const fetchComplaints = async () => {
     try {
@@ -45,20 +52,13 @@ export default function FacultyComplaints() {
         userResponse.data;
 
       if (currentUser.role !== "faculty") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "This page is only for Faculty.",
-        });
-
-        router.replace("/");
+        await denyAccessAndRedirect(router, currentUser, "faculty");
         return;
       }
 
       setUser(currentUser);
 
-      const response = await api.get("/complaints/faculty/assigned");
-      setComplaints(response.data.complaints || []);
+      await loadAssignedComplaints();
     } catch (error) {
       console.error("Faculty complaints error:", error);
 
@@ -79,7 +79,7 @@ export default function FacultyComplaints() {
   };
 
   useEffect(() => {
-    fetchComplaints();
+    Promise.resolve().then(fetchComplaints);
   }, []);
 
   // Update Complaint Status
@@ -99,13 +99,35 @@ export default function FacultyComplaints() {
         }
       );
 
+      // The status endpoint returns an unpopulated document, so merge only the
+      // fields it owns. Spreading it wholesale would overwrite the populated
+      // student and department objects held by the assigned-complaints list.
+      const updatedComplaint = response.data.complaint || {};
+
       setComplaints((previous) =>
         previous.map((complaint) =>
           complaint._id === complaintId
-            ? { ...complaint, ...response.data.complaint }
+            ? {
+                ...complaint,
+                status: updatedComplaint.status || status,
+                resolutionRemarks:
+                  updatedComplaint.resolutionRemarks ??
+                  complaint.resolutionRemarks,
+              }
             : complaint
         )
       );
+
+      // Reconcile with the authoritative assigned list so the status badge,
+      // remarks, actions and counters all come from server data.
+      try {
+        await loadAssignedComplaints();
+      } catch (refreshError) {
+        console.error(
+          "Faculty complaints refresh after status update failed:",
+          refreshError
+        );
+      }
 
       await Swal.fire({
         icon: "success",

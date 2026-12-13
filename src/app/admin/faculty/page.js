@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Users,
   UserPlus,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import Swal from "sweetalert2";
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 const initialForm = {
   name: "",
@@ -31,6 +33,8 @@ const initialForm = {
 };
 
 export default function AdminFacultyPage() {
+  const router = useRouter();
+
   const [faculty, setFaculty] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [stats, setStats] = useState({
@@ -58,6 +62,7 @@ export default function AdminFacultyPage() {
   const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
   const [activeMenu, setActiveMenu] = useState(null);
+  const [isAdminVerified, setIsAdminVerified] = useState(false);
 
   const fetchDepartments = useCallback(async () => {
     try {
@@ -117,17 +122,54 @@ export default function AdminFacultyPage() {
     }
   }, [search, statusFilter, departmentFilter, page]);
 
+  // Verify Admin
   useEffect(() => {
-    fetchDepartments();
-  }, [fetchDepartments]);
+    let isMounted = true;
+
+    const verifyAdmin = async () => {
+      try {
+        const response = await api.get("/auth/me");
+        const user = response.data.user;
+
+        if (!user || user.role !== "college_admin") {
+          await denyAccessAndRedirect(router, user, "college_admin");
+          return;
+        }
+
+        if (isMounted) {
+          setIsAdminVerified(true);
+        }
+      } catch (error) {
+        console.error("Admin verification error:", error);
+
+        if (isMounted) {
+          router.replace("/");
+        }
+      }
+    };
+
+    verifyAdmin();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
 
   useEffect(() => {
+    if (!isAdminVerified) return;
+
+    Promise.resolve().then(fetchDepartments);
+  }, [isAdminVerified, fetchDepartments]);
+
+  useEffect(() => {
+    if (!isAdminVerified) return;
+
     const timer = setTimeout(() => {
       fetchFaculty();
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [fetchFaculty]);
+  }, [isAdminVerified, fetchFaculty]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -325,6 +367,19 @@ export default function AdminFacultyPage() {
     setDepartmentFilter("");
     setPage(1);
   };
+
+  if (!isAdminVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+          <p className="mt-4 text-sm font-medium text-slate-500">
+            Verifying administrator...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-slate-50">

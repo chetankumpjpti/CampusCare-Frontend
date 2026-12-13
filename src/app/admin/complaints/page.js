@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 
@@ -16,10 +16,12 @@ import {
   ChevronLeft,
   ChevronRight,
   UserPlus,
+  Eye,
   X,
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 import { complaintService } from "@/services/complaintService";
 
 const statusOptions = [
@@ -35,6 +37,18 @@ const priorityOptions = [
   { value: "high", label: "High" },
   { value: "urgent", label: "Urgent" },
 ];
+
+// Small read-only field wrapper used by the complaint details modal.
+function DetailItem({ label, children }) {
+  return (
+    <div className="rounded-xl bg-slate-50 p-4">
+      <p className="text-xs text-slate-400">{label}</p>
+      <div className="mt-1 text-sm font-semibold text-slate-800">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export default function AdminComplaintsPage() {
   const router = useRouter();
@@ -67,13 +81,12 @@ export default function AdminComplaintsPage() {
   const [selectedFaculty, setSelectedFaculty] = useState("");
   const [assigning, setAssigning] = useState(false);
 
-  useEffect(() => {
-    fetchAdminData();
-  }, []);
-
-  useEffect(() => {
-    fetchComplaints();
-  }, [page, statusFilter, priorityFilter]);
+  // Complaint details (read-only)
+  const [detailComplaint, setDetailComplaint] = useState(null);
+  const [detailData, setDetailData] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const detailRequestRef = useRef(null);
 
   const fetchAdminData = async () => {
     try {
@@ -81,14 +94,7 @@ export default function AdminComplaintsPage() {
       const user = response.data.user;
 
       if (user.role !== "college_admin") {
-        await Swal.fire({
-          icon: "error",
-          title: "Access Denied",
-          text: "Only college administrators can access this page.",
-          confirmButtonColor: "#4f46e5",
-        });
-
-        router.replace("/dashboard");
+        await denyAccessAndRedirect(router, user, "college_admin");
         return;
       }
 
@@ -143,6 +149,14 @@ export default function AdminComplaintsPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    Promise.resolve().then(fetchAdminData);
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(fetchComplaints);
+  }, [page, statusFilter, priorityFilter]);
 
   const handleStatusChange = async (id, status) => {
     const result = await Swal.fire({
@@ -240,6 +254,53 @@ export default function AdminComplaintsPage() {
     if (faculty.length === 0) {
       await fetchFaculty();
     }
+  };
+
+  const openDetailsModal = async (complaint) => {
+    detailRequestRef.current = complaint._id;
+
+    setDetailComplaint(complaint);
+    setDetailData(null);
+    setDetailError("");
+    setDetailLoading(true);
+
+    try {
+      const response = await complaintService.getAdminComplaintById(
+        complaint._id
+      );
+
+      // Ignore a late answer for a complaint the admin already closed.
+      if (detailRequestRef.current !== complaint._id) return;
+
+      if (!response?.complaint) {
+        setDetailError("Complaint details are unavailable.");
+        return;
+      }
+
+      setDetailData(response.complaint);
+    } catch (error) {
+      if (detailRequestRef.current !== complaint._id) return;
+
+      console.error("Complaint details error:", error);
+
+      setDetailError(
+        error.response?.data?.message ||
+          "Unable to load complaint details."
+      );
+    } finally {
+      if (detailRequestRef.current === complaint._id) {
+        setDetailLoading(false);
+      }
+    }
+  };
+
+  const closeDetailsModal = () => {
+    detailRequestRef.current = null;
+
+    setDetailComplaint(null);
+    setDetailData(null);
+    setDetailError("");
+    setDetailLoading(false);
   };
 
   const handleAssignFaculty = async () => {
@@ -362,6 +423,26 @@ export default function AdminComplaintsPage() {
       month: "short",
       year: "numeric",
     });
+  };
+
+  const formatDateTime = (date) => {
+    if (!date) return "N/A";
+
+    return new Date(date).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const formatLabel = (value) => {
+    if (!value) return "N/A";
+
+    return String(value)
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase());
   };
 
   const filteredComplaints = complaints.filter((complaint) => {
@@ -544,7 +625,7 @@ export default function AdminComplaintsPage() {
                   <th className="px-6 py-4">Priority</th>
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4">Assigned Faculty</th>
-                  <th className="px-6 py-4">Assign</th>
+                  <th className="px-6 py-4">Actions</th>
                 </tr>
               </thead>
 
@@ -644,14 +725,26 @@ export default function AdminComplaintsPage() {
                       </td>
 
                       <td className="px-6 py-5">
-                        <button
-                          type="button"
-                          onClick={() => openAssignModal(complaint)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                        >
-                          <UserPlus size={14} />
-                          {complaint.assignedTo ? "Reassign" : "Assign"}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openDetailsModal(complaint)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                            title="View complaint details"
+                          >
+                            <Eye size={14} />
+                            View
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openAssignModal(complaint)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                          >
+                            <UserPlus size={14} />
+                            {complaint.assignedTo ? "Reassign" : "Assign"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -736,7 +829,7 @@ export default function AdminComplaintsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
                     <span className="text-xs text-slate-500">
                       {complaint.assignedTo?.name ? (
                         <>Assigned to: <span className="font-semibold text-slate-700">{complaint.assignedTo.name}</span></>
@@ -745,14 +838,25 @@ export default function AdminComplaintsPage() {
                       )}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={() => openAssignModal(complaint)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                    >
-                      <UserPlus size={13} />
-                      {complaint.assignedTo ? "Reassign" : "Assign"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openDetailsModal(complaint)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                      >
+                        <Eye size={13} />
+                        View
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openAssignModal(complaint)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                      >
+                        <UserPlus size={13} />
+                        {complaint.assignedTo ? "Reassign" : "Assign"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))
@@ -894,6 +998,202 @@ export default function AdminComplaintsPage() {
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Complaint Details Modal (read-only) */}
+      {detailComplaint && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-100 p-5">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Complaint Details
+                </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  {detailComplaint.title || "Untitled complaint"}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeDetailsModal}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                title="Close details"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            {detailLoading ? (
+              <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 p-6">
+                <div className="h-9 w-9 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
+                <p className="text-sm text-slate-500">
+                  Loading complaint details...
+                </p>
+              </div>
+            ) : detailError ? (
+              <div className="p-6">
+                <div className="rounded-xl border border-red-200 bg-red-50 p-4">
+                  <p className="text-sm font-semibold text-red-700">
+                    Unable to load details
+                  </p>
+                  <p className="mt-1 text-sm text-red-600">{detailError}</p>
+                </div>
+
+                <div className="mt-4 flex justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={closeDetailsModal}
+                    className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Close
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openDetailsModal(detailComplaint)}
+                    className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+                  >
+                    <RefreshCw size={16} />
+                    Retry
+                  </button>
+                </div>
+              </div>
+            ) : !detailData ? (
+              <div className="flex min-h-[200px] flex-col items-center justify-center p-6 text-center">
+                <ClipboardList size={34} className="text-slate-300" />
+                <p className="mt-3 text-sm font-semibold text-slate-600">
+                  No details available
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  This complaint could not be loaded.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5 p-6">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <DetailItem label="Complaint ID">
+                    <p className="break-all font-mono text-xs font-normal text-slate-600">
+                      {detailData._id}
+                    </p>
+                  </DetailItem>
+
+                  <DetailItem label="Category">
+                    {formatLabel(detailData.category)}
+                  </DetailItem>
+
+                  <DetailItem label="Status">
+                    <span
+                      className={`inline-block rounded-lg px-3 py-1.5 text-xs font-bold ${getStatusStyle(
+                        detailData.status
+                      )}`}
+                    >
+                      {formatLabel(detailData.status)}
+                    </span>
+                  </DetailItem>
+
+                  <DetailItem label="Priority">
+                    <span
+                      className={`inline-block rounded-lg px-3 py-1.5 text-xs font-bold ${getPriorityStyle(
+                        detailData.priority
+                      )}`}
+                    >
+                      {formatLabel(detailData.priority)}
+                    </span>
+                  </DetailItem>
+
+                  <DetailItem label="Student">
+                    <p>{detailData.studentId?.name || "Unknown"}</p>
+                    {detailData.studentId?.email ? (
+                      <p className="mt-1 text-xs font-normal text-slate-500">
+                        {detailData.studentId.email}
+                      </p>
+                    ) : null}
+                  </DetailItem>
+
+                  <DetailItem label="Department">
+                    {detailData.departmentId?.name || "Not assigned"}
+                  </DetailItem>
+
+                  {/* The detail endpoint returns assignedTo as an id, so the
+                      name comes from the row this modal was opened from. */}
+                  <DetailItem label="Assigned Faculty">
+                    {detailData.assignedTo?.name ||
+                      detailComplaint.assignedTo?.name ||
+                      "Not assigned"}
+                  </DetailItem>
+
+                  <DetailItem label="Assigned On">
+                    {detailData.assignedAt
+                      ? formatDateTime(detailData.assignedAt)
+                      : "Not assigned"}
+                  </DetailItem>
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Title
+                  </p>
+                  <h4 className="mt-2 text-base font-bold text-slate-900">
+                    {detailData.title || "Untitled complaint"}
+                  </h4>
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Description
+                  </p>
+                  <p className="mt-2 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+                    {detailData.description || "No description provided."}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <DetailItem label="Created">
+                    <span className="font-normal text-slate-600">
+                      {formatDateTime(detailData.createdAt)}
+                    </span>
+                  </DetailItem>
+
+                  <DetailItem label="Last Updated">
+                    <span className="font-normal text-slate-600">
+                      {formatDateTime(detailData.updatedAt)}
+                    </span>
+                  </DetailItem>
+                </div>
+
+                {detailData.resolutionRemarks ? (
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">
+                      Resolution Remarks
+                    </p>
+
+                    <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                      <div className="flex items-center gap-2 text-sm font-medium text-emerald-700">
+                        <CheckCircle2 size={17} />
+                        Resolved
+                      </div>
+
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-emerald-800">
+                        {detailData.resolutionRemarks}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            <div className="flex justify-end border-t border-slate-100 p-5">
+              <button
+                type="button"
+                onClick={closeDetailsModal}
+                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

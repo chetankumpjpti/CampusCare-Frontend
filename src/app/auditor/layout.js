@@ -9,8 +9,10 @@ import {
   LogOut,
   UserRound,
   ShieldCheck,
+  AlertCircle,
 } from "lucide-react";
-import api from "@/lib/api";
+import api, { isAuthError } from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 const menuItems = [
   {
@@ -26,6 +28,7 @@ export default function AuditorLayout({ children }) {
 
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [authError, setAuthError] = useState(false);
 
   useEffect(() => {
     const verifyAuditor = async () => {
@@ -38,14 +41,21 @@ export default function AuditorLayout({ children }) {
           response.data;
 
         if (currentUser.role !== "auditor") {
-          router.replace("/");
+          await denyAccessAndRedirect(router, currentUser, "auditor");
           return;
         }
 
         setUser(currentUser);
       } catch (error) {
         console.error("Auditor auth error:", error);
-        router.replace("/");
+
+        // Only a real authentication/authorisation failure signs the user out.
+        if (isAuthError(error)) {
+          router.replace("/");
+          return;
+        }
+
+        setAuthError(true);
       } finally {
         setAuthChecked(true);
       }
@@ -73,6 +83,32 @@ export default function AuditorLayout({ children }) {
           <p className="mt-4 text-sm font-medium text-slate-500">
             Verifying access...
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <AlertCircle size={34} className="mx-auto text-amber-500" />
+
+          <h2 className="mt-4 text-lg font-bold text-slate-900">
+            Unable to verify your session
+          </h2>
+
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            We could not reach the CampusCare server. You are still signed in -
+            please try again.
+          </p>
+
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700"
+          >
+            Retry
+          </button>
         </div>
       </div>
     );

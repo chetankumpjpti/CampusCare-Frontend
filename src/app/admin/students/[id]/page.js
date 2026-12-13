@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 import { studentService } from "@/services/studentService";
 import { departmentService } from "@/services/departmentService";
 
@@ -57,7 +58,7 @@ export default function StudentDetailsPage() {
         const user = response.data.user;
 
         if (!user || user.role !== "college_admin") {
-          router.replace("/dashboard");
+          await denyAccessAndRedirect(router, user, "college_admin");
           return;
         }
 
@@ -117,7 +118,7 @@ export default function StudentDetailsPage() {
 
   useEffect(() => {
     if (isAdminVerified && studentId) {
-      fetchStudentDetails();
+      Promise.resolve().then(fetchStudentDetails);
     }
   }, [isAdminVerified, studentId, fetchStudentDetails]);
 

@@ -16,7 +16,8 @@ import {
   PlusCircle,
 } from "lucide-react";
 
-import api from "@/lib/api";
+import api, { isAuthError } from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function SuperAdminDashboard() {
   const router = useRouter();
@@ -24,40 +25,6 @@ export default function SuperAdminDashboard() {
   const [admin, setAdmin] = useState(null);
   const [colleges, setColleges] = useState([]);
   const [loading, setLoading] = useState(true);
-
-  // Verify Super Admin
-  useEffect(() => {
-    const verifyAdmin = async () => {
-      try {
-        const response = await api.get("/auth/me");
-
-        const user =
-          response.data.user ||
-          response.data.data?.user ||
-          response.data.data ||
-          response.data;
-
-        if (user?.role !== "platform_super_admin") {
-          await Swal.fire(
-            "Access Denied",
-            "Only Platform Super Admin can access this dashboard.",
-            "error"
-          );
-
-          router.replace("/dashboard");
-          return;
-        }
-
-        setAdmin(user);
-        await fetchColleges();
-      } catch (error) {
-        console.error("Admin verification error:", error);
-        router.replace("/");
-      }
-    };
-
-    verifyAdmin();
-  }, []);
 
   // Fetch Colleges
   const fetchColleges = async () => {
@@ -79,6 +46,56 @@ export default function SuperAdminDashboard() {
       setLoading(false);
     }
   };
+
+  // Verify Super Admin
+  useEffect(() => {
+    const verifyAdmin = async () => {
+      try {
+        const response = await api.get("/auth/me");
+
+        const user =
+          response.data.user ||
+          response.data.data?.user ||
+          response.data.data ||
+          response.data;
+
+        if (user?.role !== "platform_super_admin") {
+          await denyAccessAndRedirect(
+            router,
+            user,
+            "platform_super_admin"
+          );
+          return;
+        }
+
+        setAdmin(user);
+        await fetchColleges();
+      } catch (error) {
+        console.error("Admin verification error:", error);
+
+        // Only a real authentication/authorisation failure signs the user out.
+        // A network or server error must not bounce the user to the login page.
+        if (isAuthError(error)) {
+          router.replace("/");
+          return;
+        }
+
+        setLoading(false);
+
+        const { isConfirmed } = await Swal.fire({
+          icon: "error",
+          title: "Unable to load dashboard",
+          text: "You are still signed in. Please check your connection and try again.",
+          confirmButtonText: "Retry",
+          confirmButtonColor: "#4f46e5",
+        });
+
+        if (isConfirmed) verifyAdmin();
+      }
+    };
+
+    verifyAdmin();
+  }, []);
 
   // College Statistics
   const activeCount = colleges.filter(
@@ -180,7 +197,7 @@ export default function SuperAdminDashboard() {
           </h2>
 
           <p className="mt-1 text-sm text-slate-500">
-            Here's what's happening across your registered colleges.
+            Here&apos;s what&apos;s happening across your registered colleges.
           </p>
         </div>
 

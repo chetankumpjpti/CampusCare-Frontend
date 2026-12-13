@@ -274,7 +274,7 @@ export default function StudentNoticesPage() {
                         </h4>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          You're all caught up. New updates will appear here.
+                          You&apos;re all caught up. New updates will appear here.
                         </p>
                       </div>
                     ) : (

@@ -97,8 +97,10 @@ export default function MyComplaints() {
   };
 
   useEffect(() => {
-    fetchComplaints();
-    fetchHeaderData();
+    Promise.resolve().then(() => {
+      fetchComplaints();
+      fetchHeaderData();
+    });
   }, []);
 
   // Close Notification Dropdown on Outside Click
@@ -393,7 +395,7 @@ export default function MyComplaints() {
                         </h4>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          You're all caught up. New updates will appear here.
+                          You&apos;re all caught up. New updates will appear here.
                         </p>
                       </div>
                     ) : (

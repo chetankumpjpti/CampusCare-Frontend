@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 export default function HODNoticesPage() {
   const router = useRouter();
@@ -60,7 +61,7 @@ export default function HODNoticesPage() {
         userResponse.data;
 
       if (currentUser.role !== "hod") {
-        router.replace("/");
+        await denyAccessAndRedirect(router, currentUser, "hod");
         return;
       }
 
@@ -91,7 +92,7 @@ export default function HODNoticesPage() {
   };
 
   useEffect(() => {
-    fetchNotices();
+    Promise.resolve().then(fetchNotices);
   }, []);
 
   const resetForm = () => {

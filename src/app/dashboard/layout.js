@@ -1,9 +1,9 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -16,8 +16,10 @@ import {
   LogOut,
   ChevronLeft,
   ChevronRight,
+  AlertCircle,
 } from "lucide-react";
-import api from "@/lib/api";
+import api, { isAuthError } from "@/lib/api";
+import { denyAccessAndRedirect } from "@/lib/roleRoutes";
 
 const menuItems = [
   { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
@@ -29,8 +31,57 @@ const menuItems = [
 
 export default function DashboardLayout({ children }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isStudentVerified, setIsStudentVerified] = useState(false);
+  const [authError, setAuthError] = useState(false);
+
+  // Verify the student role before any dashboard page (and its API calls)
+  // mounts. Users signed in with another role are sent to their own dashboard.
+  useEffect(() => {
+    let isMounted = true;
+
+    const verifyStudent = async () => {
+      try {
+        const response = await api.get("/auth/me");
+
+        const currentUser =
+          response.data.user ||
+          response.data.data?.user ||
+          response.data.data ||
+          response.data;
+
+        if (!currentUser || currentUser.role !== "student") {
+          await denyAccessAndRedirect(router, currentUser, "student");
+          return;
+        }
+
+        if (isMounted) {
+          setIsStudentVerified(true);
+        }
+      } catch (error) {
+        console.error("Dashboard auth error:", error);
+
+        // Only a real authentication/authorisation failure signs the user out.
+        // A network or server error keeps them here with a retry option.
+        if (isAuthError(error)) {
+          router.replace("/");
+          return;
+        }
+
+        if (isMounted) {
+          setAuthError(true);
+        }
+      }
+    };
+
+    verifyStudent();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
 
   // AI Chat par student dashboard layout hide rahega
   const isAIChatPage = pathname === "/dashboard/ai-chat";
@@ -43,6 +94,43 @@ export default function DashboardLayout({ children }) {
       console.error("Logout error:", error);
     }
   };
+
+  // Nothing below this point may render - including the AI chat page - until
+  // the role check has finished and the visitor is a verified student.
+  if (!isStudentVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        {authError ? (
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+            <AlertCircle size={34} className="mx-auto text-amber-500" />
+
+            <h2 className="mt-4 text-lg font-bold text-slate-900">
+              Unable to verify your session
+            </h2>
+
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              We could not reach the CampusCare server. You are still signed in -
+              please try again.
+            </p>
+
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-6 inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="text-center">
+            <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+            <p className="mt-4 text-sm font-medium text-slate-500">
+              Verifying access...
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   // AI Chat: render only page content, without sidebar
   if (isAIChatPage) {
