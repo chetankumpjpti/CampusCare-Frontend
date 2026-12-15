@@ -3,8 +3,12 @@ import api from "@/lib/api";
 
 export const complaintService = {
   // Student APIs
-  createComplaint: async (data) => {
-    const response = await api.post("/complaints", data);
+  createComplaint: async (data, idempotencyKey = null) => {
+    const headers = {};
+    if (idempotencyKey) {
+      headers["x-idempotency-key"] = idempotencyKey;
+    }
+    const response = await api.post("/complaints", data, { headers });
     return response.data;
   },
 

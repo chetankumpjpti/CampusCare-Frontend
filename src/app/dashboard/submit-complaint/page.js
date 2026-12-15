@@ -28,6 +28,16 @@ export default function SubmitComplaint() {
   const router = useRouter();
   const notificationRef = useRef(null);
 
+  // A UUID generated once per page-load.  Retrying the same failed submission
+  // sends the same key so the backend can return the original complaint
+  // instead of creating a duplicate.  The key is replaced after a successful
+  // submission so the next legitimate complaint is treated as a new request.
+  const idempotencyKeyRef = useRef(
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : null
+  );
+
   const [formData, setFormData] = useState({
     title: "",
     category: "",
@@ -215,11 +225,20 @@ export default function SubmitComplaint() {
     try {
       setLoading(true);
 
-      const response = await complaintService.createComplaint({
-        title: formData.title.trim(),
-        category: formData.category,
-        description: formData.description.trim(),
-      });
+      const response = await complaintService.createComplaint(
+        {
+          title: formData.title.trim(),
+          category: formData.category,
+          description: formData.description.trim(),
+        },
+        idempotencyKeyRef.current
+      );
+
+      // Regenerate the key so the form is fresh if the user submits again
+      // in the same session (e.g. navigates back to this page).
+      if (typeof crypto !== "undefined" && crypto.randomUUID) {
+        idempotencyKeyRef.current = crypto.randomUUID();
+      }
 
       await Swal.fire({
         title: "Complaint Submitted!",
